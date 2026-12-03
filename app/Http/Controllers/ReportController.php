@@ -394,14 +394,23 @@ class ReportController extends Controller
         $units = $unitsQuery->orderBy('code')->get();
 
         // Obtener todos los pagos del año para esas unidades
-        $paymentsQuery = Payment::whereHas('lease.unit', function($q) use ($propertyId) {
-            if ($propertyId) $q->where('property_id', $propertyId);
-        });
+        $paymentsQuery = Payment::with('lease.unit')
+            ->whereHas('lease.unit', function($q) use ($propertyId) {
+                if ($propertyId) $q->where('property_id', $propertyId);
+            });
 
         if ($dateFilter === 'paid_at') {
             $paymentsQuery->whereYear('paid_at', $year)->whereNotNull('paid_at');
         } else {
-            $paymentsQuery->whereYear('due_date', $year);
+            // Filtrar por el año de inicio del periodo (period_start) para no excluir
+            // cortes de diciembre cuyo vencimiento (due_date) cae en enero del año siguiente
+            $paymentsQuery->where(function ($q) use ($year) {
+                $q->where(function ($sq) use ($year) {
+                    $sq->whereNotNull('period_start')->whereYear('period_start', $year);
+                })->orWhere(function ($sq) use ($year) {
+                    $sq->whereNull('period_start')->whereYear('due_date', $year);
+                });
+            });
         }
 
         $payments = $paymentsQuery->get();
@@ -433,7 +442,9 @@ class ReportController extends Controller
                 $paymentDate = $payment->period_start ?? $payment->due_date;
             }
             
-            if (! $paymentDate) continue;
+            if (! $paymentDate || (int) $paymentDate->year !== $year) {
+                continue;
+            }
 
             $paymentMonth = (int) $paymentDate->month;
             $periodKey = ucfirst(Carbon::create($year, $paymentMonth, 1)->locale('es')->isoFormat('MMMM YYYY'));
