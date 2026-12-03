@@ -51,29 +51,40 @@ class LeaseNotificationController extends Controller
     {
         $this->authorizePermission('notifications.manage');
 
+        // Normalizar número de WhatsApp (solo dígitos, ej. 5215512345678)
+        $cleanWhatsapp = preg_replace('/\D+/', '', (string) $request->input('whatsapp', ''));
+        $request->merge(['whatsapp' => $cleanWhatsapp]);
+
         $data = $request->validate([
-            'lease_id' => 'required|exists:leases,id',
-            'email'    => 'required|email',
+            'lease_id'        => 'required|exists:leases,id',
+            'whatsapp'        => 'required|string|min:10|max:15',
             'notify_30_days'  => 'boolean',
-            'notify_15_days'  => 'boolean',
+            'notify_20_days'  => 'boolean',
+            'notify_10_days'  => 'boolean',
             'notify_end_date' => 'boolean',
+        ], [
+            'whatsapp.required' => 'Ingresa un número de WhatsApp.',
+            'whatsapp.min'      => 'El número de WhatsApp debe incluir código de país (ej. 521XXXXXXXXXX).',
+            'whatsapp.max'      => 'El número de WhatsApp es demasiado largo.',
         ]);
 
         // Verificar que el lease pertenece a una propiedad permitida
         $propertyIds = auth()->user()->allowedPropertyIds();
         if ($propertyIds !== null) {
-            $lease = Lease::whereHas('unit', fn($q) => $q->whereIn('property_id', $propertyIds))
-                          ->findOrFail($data['lease_id']);
+            Lease::whereHas('unit', fn($q) => $q->whereIn('property_id', $propertyIds))
+                 ->findOrFail($data['lease_id']);
         }
 
         // Aseguramos que los toggles tengan valor si no vienen en el request
-        $data['notify_30_days']  = $request->has('notify_30_days');
-        $data['notify_15_days']  = $request->has('notify_15_days');
-        $data['notify_end_date'] = $request->has('notify_end_date');
+        $data['notify_30_days']  = $request->boolean('notify_30_days');
+        $data['notify_20_days']  = $request->boolean('notify_20_days');
+        $data['notify_15_days']  = false;
+        $data['notify_10_days']  = $request->boolean('notify_10_days');
+        $data['notify_end_date'] = $request->boolean('notify_end_date');
 
         LeaseNotification::create($data);
 
-        return redirect()->back()->with('success', 'Regla de notificación añadida correctamente.');
+        return redirect()->back()->with('success', 'Regla de notificación por WhatsApp añadida correctamente.');
     }
 
     public function destroy(LeaseNotification $notification)

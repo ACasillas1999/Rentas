@@ -280,6 +280,19 @@ class LeaseController extends Controller
                 $generated = $this->generatePeriodPayments($newLease, $request->boolean('mark_past_as_paid'));
             }
 
+            // 4. Copiar reglas de notificación del contrato anterior (reseteando fechas de envío)
+            foreach ($lease->notifications as $oldNotif) {
+                $newLease->notifications()->create([
+                    'email'           => $oldNotif->email,
+                    'whatsapp'        => $oldNotif->whatsapp,
+                    'notify_30_days'  => $oldNotif->notify_30_days,
+                    'notify_20_days'  => $oldNotif->notify_20_days,
+                    'notify_15_days'  => $oldNotif->notify_15_days,
+                    'notify_10_days'  => $oldNotif->notify_10_days,
+                    'notify_end_date' => $oldNotif->notify_end_date,
+                ]);
+            }
+
             $this->logActivity('renewed', 'lease', $newLease->id, "Renovó contrato #{$lease->contract_number} → nuevo #{$newLease->contract_number} — {$newLease->tenant?->full_name}");
 
             return redirect()->route('leases.show', $newLease)->with('success', "Contrato renovado con éxito. Se generaron {$generated} nuevos pagos.");

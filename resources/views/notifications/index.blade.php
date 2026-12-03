@@ -6,7 +6,7 @@
     <div class="page-head" style="display: flex; justify-content: space-between; align-items: flex-start;">
         <div>
             <h1>Gestión de Notificaciones</h1>
-            <p class="muted">Configura alertas por correo para contratos próximos a vencer.</p>
+            <p class="muted">Configura alertas por WhatsApp (30, 20, 10 días y día final) para contratos próximos a vencer.</p>
         </div>
         @if(auth()->user()->hasPermission('notifications.manage'))
             <div>
@@ -26,9 +26,25 @@
         </div>
     @endif
 
+    @if (session('error'))
+        <div class="alert alert-bad">
+            {{ session('error') }}
+        </div>
+    @endif
+
+    @if ($errors->any())
+        <div class="alert alert-bad">
+            <ul style="margin: 0; padding-left: 1.2rem;">
+                @foreach ($errors->all() as $error)
+                    <li>{{ $error }}</li>
+                @endforeach
+            </ul>
+        </div>
+    @endif
+
     <div class="card">
         <h3>Contratos Activos</h3>
-        <p class="muted" style="margin-bottom: 1.5rem;">Total de contratos activos con/sin notificaciones configuradas.</p>
+        <p class="muted" style="margin-bottom: 1.5rem;">Total de contratos activos con/sin alertas de WhatsApp configuradas. Al renovar un contrato, sus reglas se copian automáticamente.</p>
         
         <table>
             <thead>
@@ -36,15 +52,15 @@
                     <th>Unidad / Inquilino</th>
                     <th>Vencimiento</th>
                     <th>Días Restantes</th>
-                    <th>Correos Configurados</th>
+                    <th>WhatsApp Configurados</th>
                     <th style="text-align: right;">Acciones</th>
                 </tr>
             </thead>
             <tbody>
                 @forelse ($leases as $lease)
                     @php
-                        $days = \Carbon\Carbon::today()->diffInDays($lease->end_date, false);
-                        $statusClass = $days <= 30 ? ($days <= 0 ? 'badge-bad' : 'badge-warn') : 'badge-ok';
+                        $days = $lease->end_date ? (int) \Carbon\Carbon::today()->diffInDays(\Carbon\Carbon::parse($lease->end_date)->startOfDay(), false) : null;
+                        $statusClass = $days === null ? 'badge-muted' : ($days <= 30 ? ($days <= 0 ? 'badge-bad' : 'badge-warn') : 'badge-ok');
                     @endphp
                     <tr>
                         <td>
@@ -52,25 +68,51 @@
                             <div style="font-size: 0.85rem; color: var(--muted);">{{ $lease->tenant->full_name }}</div>
                         </td>
                         <td>
-                            <div style="font-weight: 600;">{{ $lease->end_date->format('d/m/Y') }}</div>
+                            <div style="font-weight: 600;">{{ $lease->end_date ? $lease->end_date->format('d/m/Y') : 'Sin fecha' }}</div>
                             <div style="font-size: 0.8rem; color: var(--muted);">#{{ $lease->contract_number }}</div>
                         </td>
                         <td>
                             <span class="badge {{ $statusClass }}">
-                                {{ $days < 0 ? 'Vencido hace ' . abs($days) . ' días' : ($days == 0 ? 'Vence Hoy' : $days . ' días restantes') }}
+                                @if($days === null)
+                                    Indefinido
+                                @elseif($days < 0)
+                                    Vencido hace {{ abs($days) }} días
+                                @elseif($days === 0)
+                                    Vence Hoy
+                                @else
+                                    {{ $days }} días restantes
+                                @endif
                             </span>
                         </td>
                         <td>
                             @if($lease->notifications->count() > 0)
                                 <div style="display: flex; flex-direction: column; gap: 0.4rem;">
                                     @foreach($lease->notifications as $notif)
-                                        <div style="display: flex; align-items: center; justify-content: space-between; background: #f1f5f9; padding: 0.3rem 0.6rem; border-radius: 6px; font-size: 0.85rem;">
-                                            <span>{{ $notif->email }}</span>
+                                        <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; background: #f1f5f9; padding: 0.35rem 0.6rem; border-radius: 6px; font-size: 0.85rem;">
+                                            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem;">
+                                                @if($notif->whatsapp)
+                                                    <span style="font-weight: 600;">💬 +{{ $notif->whatsapp }}</span>
+                                                @elseif($notif->email)
+                                                    <span class="muted" title="Regla anterior sin WhatsApp">📧 {{ $notif->email }}</span>
+                                                @endif
+                                                @if($notif->notify_30_days)
+                                                    <span class="day-pill {{ $notif->sent_30_days_at ? 'day-pill-sent' : '' }}">30d{{ $notif->sent_30_days_at ? ' ✓' : '' }}</span>
+                                                @endif
+                                                @if($notif->notify_20_days)
+                                                    <span class="day-pill {{ $notif->sent_20_days_at ? 'day-pill-sent' : '' }}">20d{{ $notif->sent_20_days_at ? ' ✓' : '' }}</span>
+                                                @endif
+                                                @if($notif->notify_10_days)
+                                                    <span class="day-pill {{ $notif->sent_10_days_at ? 'day-pill-sent' : '' }}">10d{{ $notif->sent_10_days_at ? ' ✓' : '' }}</span>
+                                                @endif
+                                                @if($notif->notify_end_date)
+                                                    <span class="day-pill {{ $notif->sent_end_date_at ? 'day-pill-sent' : '' }}">Hoy{{ $notif->sent_end_date_at ? ' ✓' : '' }}</span>
+                                                @endif
+                                            </div>
                                             @if(auth()->user()->hasPermission('notifications.manage'))
                                                 <form method="POST" action="{{ route('notifications.destroy', $notif) }}" style="display:inline;">
                                                     @csrf
                                                     @method('DELETE')
-                                                    <button type="submit" style="border:none; background:none; color:#dc2626; cursor:pointer;" onclick="return confirm('¿Eliminar esta alerta?')">&times;</button>
+                                                    <button type="submit" style="border:none; background:none; color:#dc2626; cursor:pointer; font-size: 1rem;" onclick="return confirm('¿Eliminar esta alerta?')">&times;</button>
                                                 </form>
                                             @endif
                                         </div>
@@ -83,7 +125,7 @@
                         <td style="text-align: right;">
                             @if(auth()->user()->hasPermission('notifications.manage'))
                                 <button type="button" class="btn btn-primary btn-sm" 
-                                        onclick="openNotificationModal('{{ $lease->id }}', '{{ $lease->tenant->full_name }}', '{{ $lease->unit->code }}')">
+                                        onclick="openNotificationModal('{{ $lease->id }}', '{{ e($lease->tenant->full_name) }}', '{{ e($lease->unit->code) }}')">
                                     + Agregar Alerta
                                 </button>
                             @endif
@@ -103,7 +145,7 @@
     <div class="modal-overlay" id="modal-notif">
         <div class="modal-dialog">
             <div class="modal-head">
-                <h3 class="modal-title">Nueva Notificación</h3>
+                <h3 class="modal-title">Nueva Notificación por WhatsApp</h3>
                 <button type="button" class="modal-close" onclick="closeNotificationModal()">&times;</button>
             </div>
             <div class="modal-body">
@@ -113,8 +155,9 @@
                     <input type="hidden" name="lease_id" id="modal-lease-id">
                     
                     <div style="margin-bottom: 1rem;">
-                        <label for="notif-email">Correo Electrónico Destino</label>
-                        <input type="email" name="email" id="notif-email" required placeholder="ejemplo@correo.com">
+                        <label for="notif-whatsapp">Número de WhatsApp (con código de país)</label>
+                        <input type="text" name="whatsapp" id="notif-whatsapp" required placeholder="5215512345678" inputmode="tel">
+                        <p class="muted" style="font-size: 0.78rem; margin-top: 0.3rem;">Ejemplo México: <code>521</code> + 10 dígitos (sin espacios ni símbolos).</p>
                     </div>
 
                     <div style="background: #f8fafc; padding: 1rem; border-radius: 10px; border: 1px solid #e2e8f0;">
@@ -123,12 +166,17 @@
                         <div style="display: flex; flex-direction: column; gap: 0.8rem;">
                             <label style="display: flex; align-items: center; gap: 0.6rem; font-weight: 500; cursor: pointer;">
                                 <input type="checkbox" name="notify_30_days" value="1" checked style="width: auto;"> 
-                                📅 1 Mes antes (30 días)
+                                📅 30 días antes
                             </label>
                             
                             <label style="display: flex; align-items: center; gap: 0.6rem; font-weight: 500; cursor: pointer;">
-                                <input type="checkbox" name="notify_15_days" value="1" checked style="width: auto;"> 
-                                📅 15 Días antes
+                                <input type="checkbox" name="notify_20_days" value="1" checked style="width: auto;"> 
+                                📅 20 días antes
+                            </label>
+
+                            <label style="display: flex; align-items: center; gap: 0.6rem; font-weight: 500; cursor: pointer;">
+                                <input type="checkbox" name="notify_10_days" value="1" checked style="width: auto;"> 
+                                📅 10 días antes
                             </label>
                             
                             <label style="display: flex; align-items: center; gap: 0.6rem; font-weight: 500; cursor: pointer;">
@@ -152,6 +200,18 @@
 <style>
     .btn-sm { padding: 0.3rem 0.6rem; font-size: 0.8rem; }
     input[type="checkbox"] { height: 20px; width: 20px; }
+    .day-pill {
+        font-size: 0.72rem;
+        font-weight: 600;
+        padding: 0.1rem 0.4rem;
+        border-radius: 999px;
+        background: #e2e8f0;
+        color: #334155;
+    }
+    .day-pill-sent {
+        background: #dcfce7;
+        color: #166534;
+    }
 </style>
 @endpush
 
