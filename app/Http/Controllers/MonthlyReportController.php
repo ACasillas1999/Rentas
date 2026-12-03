@@ -132,10 +132,21 @@ class MonthlyReportController extends Controller
         $gTotalMaintTax      = 0;
         $gTotalMaintAmount   = 0;
 
+        $monthStart = Carbon::create($year, $month, 1)->startOfMonth();
+        $monthEnd   = $monthStart->copy()->endOfMonth();
+
         foreach ($units as $idx => $unit) {
-            $lease = $unit->leases->first();
             $rentP = $matrix[$unit->code]['rent'] ?? null;
             $mainP = $matrix[$unit->code]['maintenance'] ?? null;
+
+            $paymentLease = $rentP?->lease ?? $mainP?->lease;
+            $activeLease  = $unit->leases->first(function ($l) use ($monthStart, $monthEnd) {
+                return $l->status === 'active'
+                    && (! $l->start_date || $l->start_date->lte($monthEnd))
+                    && (! $l->end_date || $l->end_date->gte($monthStart));
+            });
+            $lease     = $paymentLease ?? $activeLease;
+            $lastLease = $unit->leases->first();
 
             // Renta
             $rSub = $rentP ? (float) $rentP->subtotal : 0.0;
@@ -154,15 +165,24 @@ class MonthlyReportController extends Controller
             $gTotalMaintTax      += $mTax;
             $gTotalMaintAmount   += $mAmt;
 
-            $vigencia = '-';
-            if ($lease && $lease->start_date && $lease->end_date) {
-                $vigencia = $lease->start_date->format('d/m/y') . ' - ' . $lease->end_date->format('d/m/y');
+            if ($lease) {
+                $tenantName = $lease->tenant->full_name ?? 'VACANTE';
+                $vigencia   = ($lease->start_date && $lease->end_date)
+                    ? $lease->start_date->format('d/m/y') . ' - ' . $lease->end_date->format('d/m/y')
+                    : '-';
+            } else {
+                $tenantName = $lastLease?->tenant
+                    ? 'VACANTE (Último: ' . $lastLease->tenant->full_name . ')'
+                    : 'VACANTE';
+                $vigencia = $lastLease?->end_date
+                    ? 'Venció ' . $lastLease->end_date->format('d/m/y')
+                    : '-';
             }
 
             $rows[] = [
                 'no'           => $idx + 1,
                 'unit_code'    => $unit->code,
-                'tenant_name'  => $lease->tenant->full_name ?? 'VACANTE',
+                'tenant_name'  => $tenantName,
                 'vigencia'     => $vigencia,
                 'rent'         => [
                     'payment'       => $rentP,

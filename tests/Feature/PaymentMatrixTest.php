@@ -93,6 +93,11 @@ class PaymentMatrixTest extends TestCase
 
         // El pago de diciembre 2025 NO debe filtrarse hacia Diciembre 2026
         $this->assertNull($matrix[$decKey]['10']['rent']);
+
+        // Local 10 ya venció en nov 2026 y no tiene pago en dic 2026 → debe mostrarse VACANTE con referencia al último inquilino
+        $response->assertSee('VACANTE');
+        $response->assertSee('Último: PATRICIA SARMIENTO FLORES');
+        $response->assertSee('Venció 19/11/26');
     }
 }
 

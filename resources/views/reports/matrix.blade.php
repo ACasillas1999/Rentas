@@ -233,17 +233,34 @@
                 <tr class="sticky-row-1">
                     <th rowspan="3" class="sticky-col sticky-intersect" style="width: 200px;">PERIODO</th>
                     @foreach($units as $unit)
+                        @php
+                            $activeLease = $unit->leases->firstWhere('status', 'active');
+                            $lastLease   = $unit->leases->first();
+                        @endphp
                         <th class="header-tenant">
-                            {{ $unit->leases->first()->tenant->full_name ?? 'DISPONIBLE' }}
+                            @if($activeLease)
+                                {{ $activeLease->tenant->full_name ?? 'VACANTE' }}
+                            @else
+                                <span style="color: #94a3b8;">VACANTE</span>
+                                @if($lastLease?->tenant)
+                                    <div style="font-size: 0.65rem; font-weight: normal; color: #94a3b8;">(Último: {{ $lastLease->tenant->full_name }})</div>
+                                @endif
+                            @endif
                         </th>
                     @endforeach
                     <th colspan="3" class="total-side">TOTALES FILA</th>
                 </tr>
                 <tr class="sticky-row-2">
                     @foreach($units as $unit)
+                        @php
+                            $activeLease = $unit->leases->firstWhere('status', 'active');
+                            $lastLease   = $unit->leases->first();
+                        @endphp
                         <th class="header-dates">
-                            @if($lease = $unit->leases->first())
-                                {{ $lease->start_date?->format('d/m/y') }} - {{ $lease->end_date?->format('d/m/y') }}
+                            @if($activeLease)
+                                {{ $activeLease->start_date?->format('d/m/y') }} - {{ $activeLease->end_date?->format('d/m/y') }}
+                            @elseif($lastLease?->end_date)
+                                Venció {{ $lastLease->end_date->format('d/m/y') }}
                             @else
                                 -
                             @endif
@@ -324,17 +341,34 @@
                 <tr class="sticky-row-1">
                     <th rowspan="3" class="sticky-col sticky-intersect" style="width: 200px;">PERIODO</th>
                     @foreach($units as $unit)
+                        @php
+                            $activeLease = $unit->leases->firstWhere('status', 'active');
+                            $lastLease   = $unit->leases->first();
+                        @endphp
                         <th class="header-tenant">
-                            {{ $unit->leases->first()->tenant->full_name ?? 'DISPONIBLE' }}
+                            @if($activeLease)
+                                {{ $activeLease->tenant->full_name ?? 'VACANTE' }}
+                            @else
+                                <span style="color: #94a3b8;">VACANTE</span>
+                                @if($lastLease?->tenant)
+                                    <div style="font-size: 0.65rem; font-weight: normal; color: #94a3b8;">(Último: {{ $lastLease->tenant->full_name }})</div>
+                                @endif
+                            @endif
                         </th>
                     @endforeach
                     <th colspan="3" class="total-side">TOTALES FILA</th>
                 </tr>
                 <tr class="sticky-row-2">
                     @foreach($units as $unit)
+                        @php
+                            $activeLease = $unit->leases->firstWhere('status', 'active');
+                            $lastLease   = $unit->leases->first();
+                        @endphp
                         <th class="header-dates">
-                            @if($lease = $unit->leases->first())
-                                {{ $lease->start_date?->format('d/m/y') }} - {{ $lease->end_date?->format('d/m/y') }}
+                            @if($activeLease)
+                                {{ $activeLease->start_date?->format('d/m/y') }} - {{ $activeLease->end_date?->format('d/m/y') }}
+                            @elseif($lastLease?->end_date)
+                                Venció {{ $lastLease->end_date->format('d/m/y') }}
                             @else
                                 -
                             @endif
@@ -447,12 +481,23 @@
                         'paid'     => 'Pagado',
                         'partial'  => 'Parcial',
                     ];
+                    $monthStart = \Carbon\Carbon::create($year, $month, 1)->startOfMonth();
+                    $monthEnd   = $monthStart->copy()->endOfMonth();
                 @endphp
                 @foreach($units as $idx => $unit)
                     @php
-                        $lease = $unit->leases->first();
                         $rentP = $matrix[$selectedPeriod][$unit->code]['rent'] ?? null;
                         $mainP = $matrix[$selectedPeriod][$unit->code]['maintenance'] ?? null;
+
+                        // Prioridad: 1) contrato del pago de este mes, 2) contrato activo vigente en este mes
+                        $paymentLease = $rentP?->lease ?? $mainP?->lease;
+                        $activeLease  = $unit->leases->first(function ($l) use ($monthStart, $monthEnd) {
+                            return $l->status === 'active'
+                                && (! $l->start_date || $l->start_date->lte($monthEnd))
+                                && (! $l->end_date || $l->end_date->gte($monthStart));
+                        });
+                        $lease     = $paymentLease ?? $activeLease;
+                        $lastLease = $unit->leases->first();
                         
                         $rSub = $rentP ? (float)$rentP->subtotal : 0;
                         $rTax = $rentP ? (float)$rentP->tax_amount : 0;
@@ -468,8 +513,25 @@
                     <tr>
                         <td class="sticky-col">{{ $idx + 1 }}</td>
                         <td class="sticky-col" style="left: 45px;">{{ $unit->code }}</td>
-                        <td>{{ $lease->tenant->full_name ?? 'VACANTE' }}</td>
-                        <td>{{ $lease ? $lease->start_date?->format('d/m/y') . ' - ' . $lease->end_date?->format('d/m/y') : '-' }}</td>
+                        <td>
+                            @if($lease)
+                                {{ $lease->tenant->full_name ?? 'VACANTE' }}
+                            @else
+                                <span style="font-weight: 700; color: #64748b;">VACANTE</span>
+                                @if($lastLease?->tenant)
+                                    <div style="font-size: 0.72rem; color: #94a3b8; font-weight: normal;">Último: {{ $lastLease->tenant->full_name }}</div>
+                                @endif
+                            @endif
+                        </td>
+                        <td>
+                            @if($lease)
+                                {{ $lease->start_date?->format('d/m/y') . ' - ' . $lease->end_date?->format('d/m/y') }}
+                            @elseif($lastLease?->end_date)
+                                <span style="font-size: 0.75rem; color: #94a3b8;">Venció {{ $lastLease->end_date->format('d/m/y') }}</span>
+                            @else
+                                -
+                            @endif
+                        </td>
  
                         {{-- Renta --}}
                         @php $rStatusClass = $rentP ? 'cell-'.$rentP->status : 'cell-empty'; @endphp

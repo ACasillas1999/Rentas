@@ -394,7 +394,7 @@ class ReportController extends Controller
         $units = $unitsQuery->orderBy('code')->get();
 
         // Obtener todos los pagos del año para esas unidades
-        $paymentsQuery = Payment::with('lease.unit')
+        $paymentsQuery = Payment::with(['lease.unit', 'lease.tenant'])
             ->whereHas('lease.unit', function($q) use ($propertyId) {
                 if ($propertyId) $q->where('property_id', $propertyId);
             });
